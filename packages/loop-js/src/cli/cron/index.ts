@@ -10,6 +10,7 @@ import { createCrontabBackend } from "./crontab.ts"
 import type { Entry, Until } from "./entry.ts"
 import { DURATION } from "../../duration.ts"
 import { DEFAULT_CAPS, formatUntil } from "./entry.ts"
+import { createFlooBackend } from "./floo.ts"
 import { createLaunchdBackend } from "./launchd.ts"
 import { createModalBackend } from "./modal.ts"
 import { createSchtasksBackend } from "./schtasks.ts"
@@ -27,9 +28,10 @@ const CRON_USAGE = `usage:
   --max-runs <n>                at most n runs of \`loop run\` (settled default: 3; forever: none)
   --expires <duration>          self-remove this long after install — 45s, 90m, 36h, 7d
                                 (settled default: 24h; forever: none)
-  --backend <local|modal>       where to install (default: local)
+  --backend <local|modal|floo>  where to install (default: local)
   --token-id <id>               the Modal token, for --backend modal; else MODAL_TOKEN_ID
-  --token-secret <secret>       …and its other half; else MODAL_TOKEN_SECRET, or \`modal token set\``
+  --token-secret <secret>       …and its other half; else MODAL_TOKEN_SECRET, or \`modal token set\`
+                                for --backend floo: \`floo auth login\`, or FLOO_KEY`
 
 /** The `--name value` / `--name=value` options; every other argument is a positional. */
 const OPTIONS = ["backend", "until", "max-runs", "expires", "token-id", "token-secret"] as const
@@ -78,7 +80,8 @@ function selectBackend(options: Parsed["options"]): Backend | null {
   if (name === "local") return createLocalBackend(dir)
   if (name === "modal")
     return createModalBackend({ dir, token: { id: options["token-id"], secret: options["token-secret"] } })
-  console.error(`loop cron: unknown backend '${name}' (expected: local, modal)`)
+  if (name === "floo") return createFlooBackend({ dir })
+  console.error(`loop cron: unknown backend '${name}' (expected: local, modal, floo)`)
   return null
 }
 
