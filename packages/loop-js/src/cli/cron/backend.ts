@@ -7,7 +7,7 @@
  * back, newest first — the failure is the story, so a throwing undo is swallowed and the rollback
  * continues. Remove maps an unknown id to `false` once, here. What differs per backend — the
  * translation, the steps, the uninstall order — is its {@link Adapter}; the sequence itself is
- * written once, so a sequencing or rollback bug is fixable in one place for all four.
+ * written once, so a sequencing or rollback bug is fixable in one place for all five.
  */
 
 import type { Entry, Until } from "./entry.ts"

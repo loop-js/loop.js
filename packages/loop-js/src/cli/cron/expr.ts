@@ -3,7 +3,7 @@
  * expressibility judgment. Every teaching error an expr is refused with originates here; the
  * backends are translators over this module's verdicts and never carry field machinery of their own.
  *
- * The four backends meet an expr differently, and each difference is a fact on this interface, not
+ * The five backends meet an expr differently, and each difference is a fact on this interface, not
  * an accident of private copies. Each backend export carries its `@`-nickname stance — "native"
  * (cron speaks them itself), "translated" (swapped through {@link NICKNAMES} before judging), or
  * "refused" (a teaching error) — and the judgment it translates from:
@@ -16,6 +16,8 @@
  *   as a {@link Schedule} shape.
  * - {@link modal} — nicknames refused; exactly the grammar Modal's docs point at, deployed verbatim
  *   once it holds.
+ * - {@link floo} — nicknames refused; the standard five-field grammar Floo documents, declared
+ *   verbatim once it holds (Floo's own preflight is the second check, at deploy).
  *
  * The same expression can install under one backend and be refused by another — MVP §10 accepts
  * this asymmetry for v1 — but each backend's verdict comes from one set of rules here. `@reboot`
@@ -297,24 +299,39 @@ export const schtasks = {
 const MODAL_DOW: Field = { ...DOW, max: 6 }
 const MODAL_FIELDS = [MINUTE, HOUR, DOM, MONTH, MODAL_DOW]
 
+/** The shared cloud judgment: five standard fields, day-of-week 0-6, nicknames refused. */
+function assertStandard(expr: string, backend: string): void {
+  const fields = expr.trim().split(/\s+/)
+  const ok =
+    expr.trim() !== "" &&
+    fields.length === MODAL_FIELDS.length &&
+    fields.every((f, i) => Array.isArray(fieldValues(f, MODAL_FIELDS[i]!)))
+  if (ok) return
+  throw new Error(
+    `cron expression '${expr}' is not one ${backend} is documented to accept. ` +
+      `Give five space-separated fields of standard cron syntax — \`*\`, numbers, lists \`1,2\`, ` +
+      `ranges \`1-5\`, steps \`*/5\`, and 3-letter month/day names. The \`@daily\`-style nicknames, ` +
+      `6-field (seconds) expressions, and \`L\`/\`W\`/\`#\` are not documented as supported.`,
+  )
+}
+
 /** The Modal judgment: nicknames refused; the bar is the grammar Modal's docs point at
  *  (crontab.guru), because `modal.Cron` validates nothing client-side and Modal's server grammar
  *  is unspecified. An expr that passes deploys verbatim. */
 export const modal = {
   nicknames: "refused",
   /** Throw the teaching error unless `expr` is a cron-expr Modal is documented to accept. */
-  assert(expr: string): void {
-    const fields = expr.trim().split(/\s+/)
-    const ok =
-      expr.trim() !== "" &&
-      fields.length === MODAL_FIELDS.length &&
-      fields.every((f, i) => Array.isArray(fieldValues(f, MODAL_FIELDS[i]!)))
-    if (ok) return
-    throw new Error(
-      `cron expression '${expr}' is not one Modal is documented to accept. ` +
-        `Give five space-separated fields of standard cron syntax — \`*\`, numbers, lists \`1,2\`, ` +
-        `ranges \`1-5\`, steps \`*/5\`, and 3-letter month/day names. The \`@daily\`-style nicknames, ` +
-        `6-field (seconds) expressions, and \`L\`/\`W\`/\`#\` are not documented as supported.`,
-    )
-  },
+  assert: (expr: string): void => assertStandard(expr, "Modal"),
+} as const
+
+// ---------------------------------------------------------------------------------------------------
+// floo — the documented standard grammar, verbatim on acceptance
+
+/** The Floo judgment: nicknames refused; Floo documents a standard five-field cron expression
+ *  (UTC) and rejects an invalid one at deploy preflight, so the bar here is that same grammar,
+ *  judged before anything is written. An expr that passes is declared verbatim. */
+export const floo = {
+  nicknames: "refused",
+  /** Throw the teaching error unless `expr` is a cron-expr Floo is documented to accept. */
+  assert: (expr: string): void => assertStandard(expr, "Floo"),
 } as const

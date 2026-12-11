@@ -1,6 +1,6 @@
 ---
 title: "loop cron"
-description: "Install, list, and remove schedules that run `loop run` — into the OS's own scheduler or Modal."
+description: "Install, list, and remove schedules that run `loop run` — into the OS's own scheduler, Modal, or Floo."
 ---
 
 `loop cron` **installs** a schedule into a real scheduler and never runs one
@@ -23,9 +23,10 @@ loop cron remove <id>         remove a schedule
   --max-runs <n>                at most n runs of `loop run` (settled default: 3; forever: none)
   --expires <duration>          self-remove this long after install — 45s, 90m, 36h, 7d
                                 (settled default: 24h; forever: none)
-  --backend <local|modal>       where to install (default: local)
+  --backend <local|modal|floo>  where to install (default: local)
   --token-id <id>               the Modal token, for --backend modal; else MODAL_TOKEN_ID
   --token-secret <secret>       …and its other half; else MODAL_TOKEN_SECRET, or `modal token set`
+                                for --backend floo: `floo auth login`, or FLOO_KEY
 ```
 
 ## Lifetime: `--until`
@@ -61,6 +62,7 @@ loop cron add "0 8 * * *" --until forever --expires 30d                   # stan
 | --- | --- | --- |
 | `local` (default) | your machine — the OS's own scheduler | the project directory |
 | `modal` | the cloud — Modal fires an ephemeral Runner per tick | a Modal Volume |
+| `floo` | the cloud — a Floo scheduled job runs in your app's service image | Floo managed storage |
 
 **`local`** installs into the OS's own scheduler, chosen by platform: **crontab**
 on Linux and other unix, **launchd** on macOS (cron there skips ticks while the
@@ -105,6 +107,47 @@ The rules that follow from that split:
   the platform ceiling is the outer guard on Run duration.
 - On `--until settled`, the settling tick stops its own App — the Entry removes
   itself in the cloud exactly as it does locally.
+
+## Floo: `--backend floo`
+
+```bash
+loop cron add "0 8 * * *" --until forever --backend floo
+```
+
+The project must already be a Floo app — a `floo.app.toml` naming the app and a
+service whose image carries the project. Floo has no "create job" call: a
+scheduled job is a `[cron.<name>]` section in that file, synced on every
+deploy. So `add` appends one `[cron.loop-js-<id>]` section (UTC schedule,
+`timeout = 1500`, Floo's ceiling, and `retries = 0` — a failed tick resumes on
+the next tick, never on an immediate platform retry) and deploys; `remove`
+deletes the section and deploys. You bring your own sign-in — `floo auth
+login`, or a Floo API key in `FLOO_KEY`; loop.js runs no OAuth of its own. A
+GitHub-backed app needs the config change committed before the deploy syncs
+it; a hosted app deploys as-is.
+
+What an Entry declares, and what each part holds:
+
+| Resource | Name | What it holds |
+| --- | --- | --- |
+| `[cron.*]` section | `loop-js-<id>` | the schedule and the tick command |
+| Tick script | `.loop-cron/tick.mjs` | generated; syncs State around `loop run` |
+| `[managed.loopjs]` storage | `loop-js/<id>/state/` | **State** — `workspace/`, `.loop/`, `.handoff/`, one object per file |
+| App secret | `ANTHROPIC_API_KEY` (else `CLAUDE_CODE_OAUTH_TOKEN`) | the agents' key, created only when absent |
+
+The rules that follow from that split:
+
+- **State lives in managed storage, not the container.** A container's disk is
+  wiped between ticks, so the tick script syncs State down before `loop run`
+  and back up after it. `remove` deletes the Entry, never the storage.
+- **The secret is created only when absent, never overwritten.** `add`
+  harvests the key from its environment; rotation is one
+  `floo env set … --secret` — no Entry redeploys.
+- **A lifetime that ends in the cloud leaves a `done` marker** beside the
+  State, and later ticks no-op: a tick cannot delete its own `[cron.*]`
+  section (that takes a config edit and a deploy), so the Entry stays listed
+  until `loop cron remove` — it just never runs again.
+- **A tick runs with Floo's maximum job timeout (1500s)** — on this backend
+  the platform ceiling is the outer guard on Run duration.
 
 ## `list` and `remove`
 
